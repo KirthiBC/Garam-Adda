@@ -36,4 +36,38 @@ export async function setStatus(roomCode, status) {
     ExpressionAttributeNames: { "#s": "status" },
     ExpressionAttributeValues: { ":v": status },
   }));
+
+}
+
+// Lock only if still open (so it never overwrites "settle")
+export async function lockIfOpen(roomCode) {
+  try {
+    await db.send(new UpdateCommand({
+      TableName, Key: { roomCode },
+      UpdateExpression: "SET #s = :l",
+      ConditionExpression: "#s = :o",
+      ExpressionAttributeNames: { "#s": "status" },
+      ExpressionAttributeValues: { ":l": "locked", ":o": "open" },
+    }));
+  } catch {}
+}
+
+export async function settleRoom(roomCode, prices, packaging) {
+  await db.send(new UpdateCommand({
+    TableName, Key: { roomCode },
+    UpdateExpression: "SET #s = :settle, #pr = :p, #pk = :k",
+    ConditionExpression: "#s = :locked",
+    ExpressionAttributeNames: { "#s": "status", "#pr": "prices", "#pk": "packaging" },
+    ExpressionAttributeValues: { ":settle": "settle", ":locked": "locked", ":p": prices, ":k": packaging },
+  }));
+}
+
+export async function setPayment(roomCode, person, value) {
+  await db.send(new UpdateCommand({
+    TableName, Key: { roomCode },
+    UpdateExpression: "SET #pay.#p = :v",
+    ConditionExpression: "#s = :settle",
+    ExpressionAttributeNames: { "#pay": "payments", "#p": person, "#s": "status" },
+    ExpressionAttributeValues: { ":v": value, ":settle": "settle" },
+  }));
 }
