@@ -55,19 +55,56 @@ export async function lockIfOpen(roomCode) {
 export async function settleRoom(roomCode, prices, packaging) {
   await db.send(new UpdateCommand({
     TableName, Key: { roomCode },
-    UpdateExpression: "SET #s = :settle, #pr = :p, #pk = :k",
+    UpdateExpression: "SET #s = :settle, #pr = :p, #pk = :k,#pay=if_not_exists(#pay,:empty)",
     ConditionExpression: "#s = :locked",
-    ExpressionAttributeNames: { "#s": "status", "#pr": "prices", "#pk": "packaging" },
-    ExpressionAttributeValues: { ":settle": "settle", ":locked": "locked", ":p": prices, ":k": packaging },
+    ExpressionAttributeNames: { "#s": "status", "#pr": "prices", "#pk": "packaging","#pay":"payments", },
+    ExpressionAttributeValues: { ":settle": "settle", ":locked": "locked", ":p": prices, ":k": packaging ,":empty":{}},
   }));
 }
 
+// export async function setPayment(roomCode, person, value) {
+//   await db.send(new UpdateCommand({
+//     TableName, Key: { roomCode },
+//     UpdateExpression: "SET #pay.#p = :v",
+//     ConditionExpression: "#s = :settle",
+//     ExpressionAttributeNames: { "#pay": "payments", "#p": person, "#s": "status" },
+//     ExpressionAttributeValues: { ":v": value, ":settle": "settle" },
+//   }));
+// }
+
+// export async function setPayment(roomCode, person, value) {
+//   await db.send(new UpdateCommand({
+//     TableName,
+//     Key: { roomCode },
+//     UpdateExpression: "SET #pay = if_not_exists(#pay, :empty), #pay.#p = :v",
+//     ConditionExpression: "#s = :settle",
+//     ExpressionAttributeNames: {
+//       "#pay": "payments",
+//       "#p": person,
+//       "#s": "status",
+//     },
+//     ExpressionAttributeValues: {
+//       ":empty": {},
+//       ":v": value,
+//       ":settle": "settle",
+//     },
+//   }));
+// }
+
 export async function setPayment(roomCode, person, value) {
   await db.send(new UpdateCommand({
-    TableName, Key: { roomCode },
+    TableName,
+    Key: { roomCode },
     UpdateExpression: "SET #pay.#p = :v",
     ConditionExpression: "#s = :settle",
-    ExpressionAttributeNames: { "#pay": "payments", "#p": person, "#s": "status" },
-    ExpressionAttributeValues: { ":v": value, ":settle": "settle" },
+    ExpressionAttributeNames: {
+      "#pay": "payments",
+      "#p": person,
+      "#s": "status",
+    },
+    ExpressionAttributeValues: {
+      ":v": value,
+      ":settle": "settle",
+    },
   }));
 }

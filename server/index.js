@@ -87,6 +87,13 @@ import { Server } from "socket.io";
 import { customAlphabet, nanoid } from "nanoid";
 import { createRoom, getRoom, addItem, lockIfOpen, settleRoom, setPayment } from "./db.js";
 import { buildTally, buildSplit } from "./logic.js";
+import { normalizeRoomCode,
+         validateCreateRoom,
+         validateAddItem,
+         validateSettle,
+         validatePersonAction,} from "./validation.js";
+import multer from "multer";
+import {uploadAndScanReceipt} from "./receipt.js";
 
 const app = express();
 app.use(express.json());
@@ -120,7 +127,16 @@ function scheduleLock(roomCode, lockAt) {
 
 app.post("/api/rooms", async (req, res) => {
   try {
-    const { name, vendor, minutes = 10 } = req.body;
+    const parsed=validateCreateRoom({
+      ...req.body,
+      minutes:req.body?.minutes??10,
+    });
+
+    if(!parsed.ok){
+      return res.status(400).json({error:parsed.error});
+    }
+    const { name, vendor, minutes} = parsed.value;
+
     const room = {
       roomCode: makeCode(), name, vendor,
       status: "open", lockAt: Date.now() + minutes * 60000,
@@ -137,7 +153,11 @@ app.post("/api/rooms", async (req, res) => {
 
 app.get("/api/rooms/:code", async (req, res) => {
   try {
-    const room = await getRoom(req.params.code.toUpperCase());
+    const roomCode=normalizeRoomCode(req.params.code);
+    if(!roomCode){
+      return res.status(400).json({error: "Invalid room code"});
+    }
+    const room = await getRoom(roomCode);
     room ? res.json(view(room)) : res.status(404).json({ error: "Room not found" });
   } catch (e) {
     console.error(e);
@@ -154,53 +174,172 @@ io.on("connection", (socket) => {
     socket.emit("room", view(await getRoom(roomCode)));
   });
 
-  socket.on("addItem", async ({ roomCode, item }, ack) => {
-    try {
-      const code = up(roomCode);
-      await addItem(code, { id: nanoid(6), ...item });
-      await broadcast(code);
-      ack?.({ ok: true });
-    } catch {
-      ack?.({ ok: false, error: "Room is locked" });
+
+  // socket.on("addItem", async ({ roomCode, item }, ack) => {
+  //   try {
+  //     const code = up(roomCode);
+  //     await addItem(code, { id: nanoid(6), ...item });
+  //     await broadcast(code);
+  //     ack?.({ ok: true });
+  //   } catch {
+  //     ack?.({ ok: false, error: "Room is locked" });
+  //   }
+  // });
+  socket.on("addItem",async(payload,ack)=> {
+    const parsed=validateAddItem(payload);
+    if(!parsed.ok) return ack?. ({ok:false,error:parsed.error});
+
+    try{
+       const{roomCode,item}=parsed.value;
+       await addItem(roomCode,{id:nanoid(6),...item});
+       await broadcast(roomCode);
+       ack?.({ok:true});
+    }
+    catch(err){
+      if(err?.name==="ConditionalCheckFailedException") {
+        return ack?.({ok:false,error:"Room is locked"});
+      }
+
+      console.error("ADD_ITEM ERROR: ",err);
+      ack?.({ok:false,error:"Could not add item."});
     }
   });
 
   // Host enters prices (keyed by tally line key) + packaging, room moves to "settle"
-  socket.on("settle", async ({ roomCode, prices, packaging }, ack) => {
-    try {
-      const code = up(roomCode);
-      await settleRoom(code, prices || {}, Number(packaging) || 0);
-      await broadcast(code);
-      ack?.({ ok: true });
-    } catch {
-      ack?.({ ok: false, error: "Room must be locked first" });
-    }
-  });
+  // socket.on("settle", async ({ roomCode, prices, packaging }, ack) => {
+  //   try {
+  //     const code = up(roomCode);
+  //     await settleRoom(code, prices || {}, Number(packaging) || 0);
+  //     await broadcast(code);
+  //     ack?.({ ok: true });
+  //   } catch {
+  //     ack?.({ ok: false, error: "Room must be locked first" });
+  //   }
+  // });
+
+  socket.on("settle", async (payload, ack) => {
+  const parsed = validateSettle(payload);
+  if (!parsed.ok) return ack?.({ ok: false, error: parsed.error });
+
+  try {
+    const { roomCode, prices, packaging } = parsed.value;
+    await settleRoom(roomCode, prices, packaging);
+    await broadcast(roomCode);
+    ack?.({ ok: true });
+  } catch (err) {
+    console.error("SETTLE ERROR:", err);
+    ack?.({ ok: false, error: "Could not settle room" });
+  }
+});
+
 
   // Friend taps "I've Paid"
-  socket.on("markPaid", async ({ roomCode, person }, ack) => {
-    try {
-      const code = up(roomCode);
-      await setPayment(code, person, "paid");
-      await broadcast(code);
-      ack?.({ ok: true });
-    } catch {
-      ack?.({ ok: false });
-    }
-  });
+//   socket.on("markPaid", async ({ roomCode, person }, ack) => {
+//     try {
+//       const code = up(roomCode);
+//       await setPayment(code, person, "paid");
+//       await broadcast(code);
+//       ack?.({ ok: true });
+//     // } catch {
+//     //   ack?.({ ok: false });
+//     // }
+//     } catch (err) {
+//   console.error("PAYMENT ERROR:", err);
+//   ack?.({ ok: false });
+// }
+//   });
 
-  // Host taps "Confirm"
-  socket.on("confirmPaid", async ({ roomCode, person }, ack) => {
+//   // Host taps "Confirm"
+//   socket.on("confirmPaid", async ({ roomCode, person }, ack) => {
+//     try {
+//       const code = up(roomCode);
+//       await setPayment(code, person, "confirmed");
+//       await broadcast(code);
+//       ack?.({ ok: true });
+//     // } catch {
+//     //   ack?.({ ok: false });
+//     // }
+//     } catch (err) {
+//   console.error("PAYMENT ERROR:", err);
+//   ack?.({ ok: false });
+// }
+//   });
+// });
+
+socket.on("markPaid", async (payload, ack) => {
+  const parsed = validatePersonAction(payload);
+  if (!parsed.ok) return ack?.({ ok: false, error: parsed.error });
+
+  try {
+    const { roomCode, person } = parsed.value;
+    await setPayment(roomCode, person, "paid");
+    await broadcast(roomCode);
+    ack?.({ ok: true });
+  } catch (err) {
+    console.error("PAYMENT ERROR:", err);
+    ack?.({ ok: false, error: "Could not mark paid" });
+  }
+});
+
+socket.on("confirmPaid", async (payload, ack) => {
+  const parsed = validatePersonAction(payload);
+  if (!parsed.ok) return ack?.({ ok: false, error: parsed.error });
+
+  try {
+    const { roomCode, person } = parsed.value;
+    await setPayment(roomCode, person, "confirmed");
+    await broadcast(roomCode);
+    ack?.({ ok: true });
+  } catch (err) {
+    console.error("PAYMENT ERROR:", err);
+    ack?.({ ok: false, error: "Could not confirm payment" });
+  }
+});
+
+});
+
+const upload=multer({
+  storage:multer.memoryStorage(),
+  limits:{fileSize:5*1024*1024}, //5mb
+  fileFilter:(_req,file,cb)=> {
+    const allowed=["image/jpeg","image/png","image/webp"];
+
+    if(allowed.includes(file.mimetype))
+      return cb(null,true);
+    cb(new Error("Only JPG,PNG, or WEBP images are allowed."));
+  },
+});
+
+app.post("/api/rooms/:code/receipt", (req, res) => {
+  upload.single("receipt")(req, res, async (uploadErr) => {
+    if (uploadErr) {
+      return res.status(400).json({ error: uploadErr.message || "Invalid upload" });
+    }
+
+    const roomCode = normalizeRoomCode(req.params.code);
+    if (!roomCode) {
+      return res.status(400).json({ error: "Invalid room code" });
+    }
+
+    if (!req.file) {
+      return res.status(400).json({ error: "Receipt image is required (field: receipt)" });
+    }
+
     try {
-      const code = up(roomCode);
-      await setPayment(code, person, "confirmed");
-      await broadcast(code);
-      ack?.({ ok: true });
-    } catch {
-      ack?.({ ok: false });
+      const room = await getRoom(roomCode);
+      if (!room) {
+        return res.status(404).json({ error: "Room not found" });
+      }
+
+      const parsed = await uploadAndScanReceipt({ roomCode, file: req.file });
+      res.json({ ok: true, roomCode, ...parsed });
+    } catch (err) {
+      console.error("RECEIPT SCAN ERROR:", err);
+      res.status(500).json({ error: "Could not scan receipt" });
     }
   });
 });
+
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 app.use(express.static(path.join(__dirname, "../client/dist")));
