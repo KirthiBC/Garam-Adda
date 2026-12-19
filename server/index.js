@@ -109,12 +109,17 @@ app.use((req, res, next) => {
 });
 
 // Every room we send includes the computed tally and split
-const view = (room) =>
-  room && {
+const view = (room) => {
+  if (!room) return room;
+  const safeItems = (room.items || []).map(({ phone, ...item }) => item);
+  const safeSplit = room.status === "settle" ? buildSplit(room) : [];
+  return {
     ...room,
+    items: safeItems,
     tally: buildTally(room.items),
-    split: room.status === "settle" ? buildSplit(room) : [],
+    split: safeSplit,
   };
+};
 
 const broadcast = async (code) => io.to(code).emit("room", view(await getRoom(code)));
 

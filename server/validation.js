@@ -32,10 +32,15 @@ export function validateAddItem(payload) {
 
   const item = payload?.item;
   const person = cleanText(item?.person, 50);
+  const rawPhone = typeof item?.phone === "string" ? item.phone.trim() : "";
+  const phoneDigits = rawPhone.replace(/\D/g, "");
   const name = cleanText(item?.name, 100);
   const qty = Number(item?.qty);
 
   if (!person) return { ok: false, error: "Person name is required" };
+  if (!/^\+?[\d\s()-]+$/.test(rawPhone) || phoneDigits.length < 8 || phoneDigits.length > 15) {
+    return { ok: false, error: "Enter a valid phone number with its country code" };
+  }
   if (!name) return { ok: false, error: "Item name is required" };
   if (!Number.isInteger(qty) || qty < 1 || qty > 50) {
     return { ok: false, error: "Quantity must be an integer from 1 to 50" };
@@ -47,7 +52,7 @@ export function validateAddItem(payload) {
     .filter(Boolean)
     .slice(0, 10);
 
-  return { ok: true, value: { roomCode, item: { person, name, qty, tags } } };
+  return { ok: true, value: { roomCode, item: { person, phone: phoneDigits, name, qty, tags } } };
 }
 
 export function validateSettle(payload) {
