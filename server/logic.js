@@ -27,14 +27,15 @@ export function buildTally(items = []) {
   return [...map.values()];
 }
 
-// Each person's items + an even share of packaging (works in paise to avoid rounding errors)
 export function buildSplit(room) {
   const prices = room.prices || {};
   const packaging = Math.round((Number(room.packaging) || 0) * 100);
   const totals = new Map();
+  const phones = new Map();
   for (const it of room.items || []) {
     const unit = Math.round((Number(prices[lineKey(it)]) || 0) * 100);
     totals.set(it.person, (totals.get(it.person) || 0) + unit * (Number(it.qty) || 1));
+    phones.set(it.person, String(it.phone || ""));
   }
   const people = [...totals.keys()];
   if (!people.length) return [];
@@ -45,6 +46,7 @@ export function buildSplit(room) {
     const pack = share + (i < extra ? 1 : 0);
     return {
       person,
+      phone: phones.get(person) || "",
       items: itemsTotal / 100,
       packaging: pack / 100,
       total: (itemsTotal + pack) / 100,

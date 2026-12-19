@@ -109,12 +109,17 @@ app.use((req, res, next) => {
 });
 
 // Every room we send includes the computed tally and split
-const view = (room) =>
-  room && {
+const view = (room) => {
+  if (!room) return room;
+  const safeItems = (room.items || []).map(({ phone, ...item }) => item);
+  const safeSplit = room.status === "settle" ? buildSplit(room) : [];
+  return {
     ...room,
+    items: safeItems,
     tally: buildTally(room.items),
-    split: room.status === "settle" ? buildSplit(room) : [],
+    split: safeSplit,
   };
+};
 
 const broadcast = async (code) => io.to(code).emit("room", view(await getRoom(code)));
 
@@ -127,19 +132,19 @@ function scheduleLock(roomCode, lockAt) {
 
 app.post("/api/rooms", async (req, res) => {
   try {
-    const parsed=validateCreateRoom({
+    const parsed = validateCreateRoom({
       ...req.body,
-      minutes:req.body?.minutes??10,
+      durationSeconds: req.body?.durationSeconds ?? 60,
     });
 
-    if(!parsed.ok){
-      return res.status(400).json({error:parsed.error});
+    if (!parsed.ok) {
+      return res.status(400).json({ error: parsed.error });
     }
-    const { name, vendor, minutes} = parsed.value;
+    const { name, vendor, durationSeconds } = parsed.value;
 
     const room = {
       roomCode: makeCode(), name, vendor,
-      status: "open", lockAt: Date.now() + minutes * 60000,
+      status: "open", lockAt: Date.now() + durationSeconds * 1000,
       items: [], prices: {}, packaging: 0, payments: {},
     };
     await createRoom(room);
@@ -166,12 +171,18 @@ app.get("/api/rooms/:code", async (req, res) => {
 });
 
 io.on("connection", (socket) => {
-  const up = (c) => String(c).toUpperCase();
-
   socket.on("join", async (code) => {
-    const roomCode = up(code);
-    socket.join(roomCode);
-    socket.emit("room", view(await getRoom(roomCode)));
+    const roomCode = normalizeRoomCode(code);
+    if (!roomCode) return socket.emit("room", null);
+    try {
+      const room = await getRoom(roomCode);
+      if (!room) return socket.emit("room", null);
+      socket.join(roomCode);
+      socket.emit("room", view(room));
+    } catch (err) {
+      console.error("JOIN ROOM ERROR:", err);
+      socket.emit("room", null);
+    }
   });
 
 
@@ -344,5 +355,5 @@ app.post("/api/rooms/:code/receipt", (req, res) => {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 app.use(express.static(path.join(__dirname, "../client/dist")));
 
-const port = process.env.PORT || 3000;
+const port = Number(process.env.PORT) || 3000;
 server.listen(port, () => console.log("Server running on port", port));

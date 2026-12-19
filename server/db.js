@@ -1,7 +1,9 @@
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, PutCommand, GetCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 
-const db = DynamoDBDocumentClient.from(new DynamoDBClient({ region: process.env.AWS_REGION }));
+const db = DynamoDBDocumentClient.from(new DynamoDBClient({
+  region: process.env.AWS_REGION || "ap-south-1",
+}));
 const TableName = "Rooms";
 
 export async function createRoom(room) {

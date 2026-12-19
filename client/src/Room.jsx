@@ -3,6 +3,33 @@ import { io } from "socket.io-client";
 
 
 const TAGS = ["Less Sweet", "Extra Thick", "Extra Hot", "Mild", "Medium Spicy", "Extra Spicy", "No Onion"];
+const FOOD_MENU = [
+  ["Paneer Butter Masala", "North Indian favourite", "paneer-butter-masala", "🍛"],
+  ["Butter Naan", "Fresh from the tandoor", "butter-naan", "🫓"],
+  ["Fresh Lime Soda", "Cool and refreshing", "fresh-lime-soda", "🍋"],
+  ["Masala Dosa", "South Indian classic", "masala-dosa", "🥞"],
+  ["Idli Sambar", "Soft, warm and comforting", "idli-sambar", "🥣"],
+  ["Medu Vada", "Crispy lentil fritters", "medu-vada", "🍩"],
+  ["Pav Bhaji", "Mumbai street-food favourite", "pav-bhaji", "🥘"],
+  ["Chole Bhature", "A hearty Punjabi plate", "chole-bhature", "🍲"],
+  ["Veg Biryani", "Fragrant spiced rice", "veg-biryani", "🍚"],
+  ["Jeera Rice", "Aromatic cumin rice", "jeera-rice", "🍚"],
+  ["Dal Makhani", "Slow-cooked and creamy", "dal-makhani", "🥘"],
+  ["Palak Paneer", "Paneer in spinach gravy", "palak-paneer", "🥬"],
+  ["Veg Fried Rice", "Wok-tossed vegetables", "veg-fried-rice", "🍛"],
+  ["Hakka Noodles", "Street-style noodles", "hakka-noodles", "🍜"],
+  ["Veg Manchurian", "Tangy Indo-Chinese favourite", "veg-manchurian", "🥡"],
+  ["Samosa", "Crispy potato-filled snack", "samosa", "🥟"],
+  ["Paneer Tikka", "Smoky tandoor bites", "paneer-tikka", "🍢"],
+  ["Aloo Paratha", "Stuffed and griddled", "aloo-paratha", "🫓"],
+  ["Gobi Manchurian", "Crispy cauliflower bites", "gobi-manchurian", "🥦"],
+  ["Masala Chai", "Indian spiced tea", "masala-chai", "☕"],
+  ["Mango Lassi", "Chilled mango yogurt drink", "mango-lassi", "🥭"],
+  ["Cold Coffee", "Chilled and creamy", "cold-coffee", "🥤"],
+  ["Gulab Jamun", "Warm syrup-soaked dessert", "gulab-jamun", "🍮"],
+  ["Gajar Halwa", "Carrot and cardamom dessert", "gajar-halwa", "🥕"],
+  ["Chocolate Brownie", "Rich chocolate treat", "chocolate-brownie", "🍫"],
+].map(([name, description, image, emoji]) => ({ name, description, image: `/menu/${image}.svg`, emoji }));
 const rupees = (n) => `₹${Number(n).toFixed(2)}`;
 const STEPS = ["Order", "Prices", "Pay"];
 
@@ -11,6 +38,7 @@ export default function Room({ code, leave }) {
   const [room, setRoom] = useState(); // undefined = loading, null = missing
   const [now, setNow] = useState(Date.now());
   const [me, setMe] = useState(localStorage.getItem("me") || "");
+  const [phone, setPhone] = useState(localStorage.getItem("phone") || "");
   const [item, setItem] = useState({ name: "", qty: 1, tags: [] });
   const [prices, setPrices] = useState({});
   const [packaging, setPackaging] = useState("");
@@ -18,8 +46,8 @@ export default function Room({ code, leave }) {
   const start = useRef(null);
   const host = localStorage.getItem(`host:${code}`) === "1";
   const [receiptFile, setReceiptFile] = useState(null);
-const [receiptScan, setReceiptScan] = useState(null);
-const [uploadingReceipt, setUploadingReceipt] = useState(false);
+  const [receiptScan, setReceiptScan] = useState(null);
+  const [uploadingReceipt, setUploadingReceipt] = useState(false);
 
   useEffect(() => {
     const s = io();
@@ -44,15 +72,20 @@ const [uploadingReceipt, setUploadingReceipt] = useState(false);
       if (err) return setMessage("No reply from the server. Check before trying again.");
       if (!res.ok) return setMessage(res.error || "That didn’t work. Try again.");
       setMessage("");
-      done?.();
+      done?.(res);
     });
   }
 
   function add(e) {
     e.preventDefault();
+    const phoneDigits = phone.replace(/\D/g, "");
     if (!name || !item.name.trim()) return setMessage("Enter your name and the item.");
+    if (phoneDigits.length < 8 || phoneDigits.length > 15) {
+      return setMessage("Enter a valid phone number with its country code, such as +91 98765 43210.");
+    }
     localStorage.setItem("me", name);
-    send("addItem", { item: { person: name, name: item.name.trim(), qty: Number(item.qty), tags: item.tags } },
+    localStorage.setItem("phone", phone);
+    send("addItem", { item: { person: name, phone: phoneDigits, name: item.name.trim(), qty: Number(item.qty), tags: item.tags } },
       () => setItem({ name: "", qty: 1, tags: [] }));
   }
 
@@ -64,56 +97,65 @@ const [uploadingReceipt, setUploadingReceipt] = useState(false);
     send("settle", { prices, packaging });
   }
   async function uploadReceipt() {
-  if (!receiptFile) {
-    setMessage("Choose a receipt image first.");
-    return;
-  }
-
-  const formData = new FormData();
-  formData.append("receipt", receiptFile);
-
-  setUploadingReceipt(true);
-  setMessage("");
-
-  try {
-    const response = await fetch(
-      `/api/rooms/${encodeURIComponent(code)}/receipt`,
-      { method: "POST", body: formData }
-    );
-
-    const result = await response.json();
-    if (!response.ok) {
-      throw new Error(result.error || "Receipt scan failed.");
+    if (!receiptFile) {
+      setMessage("Choose a receipt image first.");
+      return;
+    }
+    const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
+    if (!allowedTypes.includes(receiptFile.type)) {
+      setMessage("Choose a JPG, PNG, or WEBP image.");
+      return;
+    }
+    if (receiptFile.size > 5 * 1024 * 1024) {
+      setMessage("Receipt images must be 5 MB or smaller.");
+      return;
     }
 
-    setReceiptScan(result);
+    const formData = new FormData();
+    formData.append("receipt", receiptFile);
 
-    // Fill prices for order items whose names match the receipt.
-    const normalize = (text) =>
-      text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    setUploadingReceipt(true);
+    setMessage("");
 
-    const matchedPrices = {};
-    for (const line of room.tally) {
-      const match = result.items?.find(
-        (receiptItem) => normalize(receiptItem.name) === normalize(line.name)
+    try {
+      const response = await fetch(
+        `/api/rooms/${encodeURIComponent(code)}/receipt`,
+        { method: "POST", body: formData }
       );
 
-      if (match) {
-        const quantity = Math.max(1, Number(match.qty) || 1);
-        matchedPrices[line.key] = Number((match.price / quantity).toFixed(2));
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Receipt scan failed.");
       }
-    }
 
-    setPrices((current) => ({ ...current, ...matchedPrices }));
-    setMessage(
-      `${Object.keys(matchedPrices).length} matching item price(s) filled. Review them before splitting.`
-    );
-  } catch (error) {
-    setMessage(error.message || "Couldn’t upload the receipt.");
-  } finally {
-    setUploadingReceipt(false);
+      setReceiptScan(result);
+
+      // Fill prices for order items whose names match the receipt.
+      const normalize = (text) =>
+        text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+      const matchedPrices = {};
+      for (const line of room.tally) {
+        const match = result.items?.find(
+          (receiptItem) => !receiptItem.uncertain && normalize(receiptItem.name) === normalize(line.name)
+        );
+
+        if (match) {
+          const quantity = Math.max(1, Number(match.qty) || 1);
+          matchedPrices[line.key] = Number((match.price / quantity).toFixed(2));
+        }
+      }
+
+      setPrices((current) => ({ ...current, ...matchedPrices }));
+      setMessage(
+        `${Object.keys(matchedPrices).length} matching item price(s) filled. Review them before splitting.`
+      );
+    } catch (error) {
+      setMessage(error.message || "Couldn’t upload the receipt.");
+    } finally {
+      setUploadingReceipt(false);
+    }
   }
-}
 
   async function share() {
     try {
@@ -125,6 +167,7 @@ const [uploadingReceipt, setUploadingReceipt] = useState(false);
   }
 
   const paid = room.split.filter((p) => p.status === "confirmed").length;
+  const myPayment = room.split.find((p) => p.person === name);
 
   return (
     <>
@@ -145,8 +188,51 @@ const [uploadingReceipt, setUploadingReceipt] = useState(false);
           <div className="ring" style={{ "--p": `${Math.min(100, (left / start.current) * 100)}%` }}>
             <div><strong>{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</strong><span>left to order</span></div>
           </div>
+          <section className="food-menu" aria-labelledby="food-menu-title">
+            <div className="food-menu-heading">
+              <div>
+                <span className="food-menu-eyebrow">QUICK PICKS</span>
+                <h2 id="food-menu-title">Popular menu</h2>
+              </div>
+              <p>Tap a dish to fill its name below</p>
+            </div>
+            <div className="food-menu-grid">
+              {FOOD_MENU.map((food) => (
+                <button
+                  className={`food-menu-card${item.name === food.name ? " selected" : ""}`}
+                  type="button"
+                  key={food.name}
+                  aria-pressed={item.name === food.name}
+                  onClick={() => setItem({ ...item, name: food.name })}
+                >
+                  <span className="food-menu-art">
+                    <span className="food-menu-emoji" aria-hidden="true">{food.emoji}</span>
+                    <img src={food.image} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.display = "none"; }} />
+                  </span>
+                  <span className="food-menu-card-copy">
+                    <strong>{food.name}</strong>
+                    <small>{food.description}</small>
+                  </span>
+                  <span className="food-menu-add" aria-hidden="true">+</span>
+                </button>
+              ))}
+            </div>
+          </section>
           <form className="card" onSubmit={add}>
             <label>Your name<input required value={me} onChange={(e) => setMe(e.target.value)} /></label>
+            <label>Phone number
+              <input
+                required
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+91 98765 43210"
+                aria-describedby="phone-help"
+              />
+              <small id="phone-help">Include your country code, e.g. +91 98765 43210.</small>
+            </label>
             <div className="row">
               <label>Item<input required value={item.name} onChange={(e) => setItem({ ...item, name: e.target.value })} placeholder="Dark hot chocolate" /></label>
               <label>Qty<input required type="number" min="1" value={item.qty} onChange={(e) => setItem({ ...item, qty: e.target.value })} /></label>
@@ -173,8 +259,10 @@ const [uploadingReceipt, setUploadingReceipt] = useState(false);
       type="file"
       accept="image/jpeg,image/png,image/webp"
       onChange={(event) => {
-        setReceiptFile(event.target.files?.[0] || null);
+        const file = event.target.files?.[0] || null;
+        setReceiptFile(file);
         setReceiptScan(null);
+        setMessage("");
       }}
     />
 
@@ -190,16 +278,46 @@ const [uploadingReceipt, setUploadingReceipt] = useState(false);
       <div className="scan-results">
         <strong>Receipt scan</strong>
         <p>
-          Subtotal: {rupees(receiptScan.summary?.subtotal ?? 0)}
+          Subtotal estimate: {receiptScan.summary?.subtotal != null ? rupees(receiptScan.summary.subtotal) : "Not detected"}
           {receiptScan.summary?.tax != null &&
             ` · Tax: ${rupees(receiptScan.summary.tax)}`}
-          {receiptScan.summary?.total != null &&
-            ` · Total: ${rupees(receiptScan.summary.total)}`}
+          {` · Total: ${receiptScan.summary?.total != null ? rupees(receiptScan.summary.total) : "Not detected"}`}
         </p>
 
-        {receiptScan.summary?.needsReview && (
-          <small>Please review the scanned figures and item prices.</small>
+        {receiptScan.summary?.printedSubtotal != null &&
+          receiptScan.summary.printedSubtotal !== receiptScan.summary.subtotal && (
+            <small>
+              OCR read the printed subtotal as {rupees(receiptScan.summary.printedSubtotal)}; the estimate above was reconciled from the total.
+            </small>
+          )}
+
+        {receiptScan.summary?.itemsSubtotal != null && (
+          <small>Sum of detected item rows: {rupees(receiptScan.summary.itemsSubtotal)}</small>
         )}
+
+        {receiptScan.items?.length > 0 && (
+          <ul className="scan-item-list">
+            {receiptScan.items.map((line, index) => (
+              <li key={`${line.name}-${index}`}>
+                <span>{line.name} × {line.qty}{line.uncertain ? " · check price" : ""}</span>
+                <strong>{rupees(line.price)}</strong>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {receiptScan.summary?.needsReview && (
+          <div className="scan-review" role="status">
+            <strong>Please check these receipt values</strong>
+            <ul>
+              {receiptScan.summary.reviewReasons?.map((reason, index) => (
+                <li key={index}>{reason}</li>
+              )) || <li>Some scanned values may need correction.</li>}
+            </ul>
+          </div>
+        )}
+
+        {receiptScan.storageWarning && <small>{receiptScan.storageWarning}</small>}
 
         <small>
           Add any packaging or delivery charge separately, then check the
@@ -238,6 +356,17 @@ const [uploadingReceipt, setUploadingReceipt] = useState(false);
           <h2>Who pays what</h2>
           <p>{paid} of {room.split.length} confirmed</p>
           <progress value={paid} max={room.split.length || 1} />
+          {myPayment?.status === "confirmed" && (
+            <div className="payment-success" role="status">
+              <span className="payment-success-emoji" aria-hidden="true">👍</span>
+              <div><strong>Payment confirmed successfully!</strong><small>Your share of {rupees(myPayment.total)} is marked as paid.</small></div>
+            </div>
+          )}
+          {myPayment?.status === "paid" && (
+            <div className="payment-pending" role="status">
+              👍 Payment marked. Waiting for the host to confirm it.
+            </div>
+          )}
           {room.split.map((p) => (
             <div className="line" key={p.person}>
               <div>
@@ -245,6 +374,16 @@ const [uploadingReceipt, setUploadingReceipt] = useState(false);
                 <small>Items {rupees(p.items)} + packaging {rupees(p.packaging)}</small>
               </div>
               <b className="amount">{rupees(p.total)}</b>
+              {host && p.phone && (
+                <a
+                  className="contact-link"
+                  href={`https://wa.me/${String(p.phone).replace(/\D/g, "")}?text=${encodeURIComponent(`Hi ${p.person}, your share for ${room.vendor} is ${rupees(p.total)}. Room code: ${code}.`)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Message on WhatsApp
+                </a>
+              )}
               {p.status === "confirmed" && <span className="stamp">Paid</span>}
               {p.status === "paid" && (host
                 ? <button onClick={() => send("confirmPaid", { person: p.person })}>Confirm</button>

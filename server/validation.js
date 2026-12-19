@@ -14,15 +14,16 @@ export function cleanText(value, maxLen = 100) {
 export function validateCreateRoom(body) {
   const name = cleanText(body?.name, 80);
   const vendor = cleanText(body?.vendor, 80);
-  const minutes = Number(body?.minutes);
+  const durationSeconds = Number(body?.durationSeconds);
+  const allowedDurations = [10, 60, 180, 300, 600];
 
   if (!name) return { ok: false, error: "Room name is required" };
   if (!vendor) return { ok: false, error: "Vendor name is required" };
-  if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 240) {
-    return { ok: false, error: "Minutes must be between 0 and 240" };
+  if (!allowedDurations.includes(durationSeconds)) {
+    return { ok: false, error: "Choose one of the available order durations" };
   }
 
-  return { ok: true, value: { name, vendor, minutes } };
+  return { ok: true, value: { name, vendor, durationSeconds } };
 }
 
 export function validateAddItem(payload) {
@@ -31,10 +32,15 @@ export function validateAddItem(payload) {
 
   const item = payload?.item;
   const person = cleanText(item?.person, 50);
+  const rawPhone = typeof item?.phone === "string" ? item.phone.trim() : "";
+  const phoneDigits = rawPhone.replace(/\D/g, "");
   const name = cleanText(item?.name, 100);
   const qty = Number(item?.qty);
 
   if (!person) return { ok: false, error: "Person name is required" };
+  if (!/^\+?[\d\s()-]+$/.test(rawPhone) || phoneDigits.length < 8 || phoneDigits.length > 15) {
+    return { ok: false, error: "Enter a valid phone number with its country code" };
+  }
   if (!name) return { ok: false, error: "Item name is required" };
   if (!Number.isInteger(qty) || qty < 1 || qty > 50) {
     return { ok: false, error: "Quantity must be an integer from 1 to 50" };
@@ -46,7 +52,7 @@ export function validateAddItem(payload) {
     .filter(Boolean)
     .slice(0, 10);
 
-  return { ok: true, value: { roomCode, item: { person, name, qty, tags } } };
+  return { ok: true, value: { roomCode, item: { person, phone: phoneDigits, name, qty, tags } } };
 }
 
 export function validateSettle(payload) {
