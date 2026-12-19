@@ -183,3 +183,38 @@ h1,h2,p{margin-top:0}
 .scan-results small {
   color: #687b8d;
 }
+
+.scan-item-list,
+.scan-review ul {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
+
+.scan-item-list {
+  display: grid;
+  gap: 5px;
+}
+
+.scan-item-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: #526477;
+}
+
+.scan-item-list strong {
+  color: #182b40;
+  white-space: nowrap;
+}
+
+.scan-review {
+  padding: 10px 12px;
+  border: 1px solid #e8c995;
+  border-radius: 10px;
+  background: #fff8e9;
+  color: #725119;
+}
+
+.scan-review li {
+  margin-top: 4px;
+}

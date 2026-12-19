@@ -18,8 +18,8 @@ export default function Room({ code, leave }) {
   const start = useRef(null);
   const host = localStorage.getItem(`host:${code}`) === "1";
   const [receiptFile, setReceiptFile] = useState(null);
-const [receiptScan, setReceiptScan] = useState(null);
-const [uploadingReceipt, setUploadingReceipt] = useState(false);
+  const [receiptScan, setReceiptScan] = useState(null);
+  const [uploadingReceipt, setUploadingReceipt] = useState(false);
 
   useEffect(() => {
     const s = io();
@@ -64,56 +64,65 @@ const [uploadingReceipt, setUploadingReceipt] = useState(false);
     send("settle", { prices, packaging });
   }
   async function uploadReceipt() {
-  if (!receiptFile) {
-    setMessage("Choose a receipt image first.");
-    return;
-  }
-
-  const formData = new FormData();
-  formData.append("receipt", receiptFile);
-
-  setUploadingReceipt(true);
-  setMessage("");
-
-  try {
-    const response = await fetch(
-      `/api/rooms/${encodeURIComponent(code)}/receipt`,
-      { method: "POST", body: formData }
-    );
-
-    const result = await response.json();
-    if (!response.ok) {
-      throw new Error(result.error || "Receipt scan failed.");
+    if (!receiptFile) {
+      setMessage("Choose a receipt image first.");
+      return;
+    }
+    const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
+    if (!allowedTypes.includes(receiptFile.type)) {
+      setMessage("Choose a JPG, PNG, or WEBP image.");
+      return;
+    }
+    if (receiptFile.size > 5 * 1024 * 1024) {
+      setMessage("Receipt images must be 5 MB or smaller.");
+      return;
     }
 
-    setReceiptScan(result);
+    const formData = new FormData();
+    formData.append("receipt", receiptFile);
 
-    // Fill prices for order items whose names match the receipt.
-    const normalize = (text) =>
-      text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    setUploadingReceipt(true);
+    setMessage("");
 
-    const matchedPrices = {};
-    for (const line of room.tally) {
-      const match = result.items?.find(
-        (receiptItem) => normalize(receiptItem.name) === normalize(line.name)
+    try {
+      const response = await fetch(
+        `/api/rooms/${encodeURIComponent(code)}/receipt`,
+        { method: "POST", body: formData }
       );
 
-      if (match) {
-        const quantity = Math.max(1, Number(match.qty) || 1);
-        matchedPrices[line.key] = Number((match.price / quantity).toFixed(2));
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Receipt scan failed.");
       }
-    }
 
-    setPrices((current) => ({ ...current, ...matchedPrices }));
-    setMessage(
-      `${Object.keys(matchedPrices).length} matching item price(s) filled. Review them before splitting.`
-    );
-  } catch (error) {
-    setMessage(error.message || "Couldn’t upload the receipt.");
-  } finally {
-    setUploadingReceipt(false);
+      setReceiptScan(result);
+
+      // Fill prices for order items whose names match the receipt.
+      const normalize = (text) =>
+        text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+      const matchedPrices = {};
+      for (const line of room.tally) {
+        const match = result.items?.find(
+          (receiptItem) => !receiptItem.uncertain && normalize(receiptItem.name) === normalize(line.name)
+        );
+
+        if (match) {
+          const quantity = Math.max(1, Number(match.qty) || 1);
+          matchedPrices[line.key] = Number((match.price / quantity).toFixed(2));
+        }
+      }
+
+      setPrices((current) => ({ ...current, ...matchedPrices }));
+      setMessage(
+        `${Object.keys(matchedPrices).length} matching item price(s) filled. Review them before splitting.`
+      );
+    } catch (error) {
+      setMessage(error.message || "Couldn’t upload the receipt.");
+    } finally {
+      setUploadingReceipt(false);
+    }
   }
-}
 
   async function share() {
     try {
@@ -173,8 +182,10 @@ const [uploadingReceipt, setUploadingReceipt] = useState(false);
       type="file"
       accept="image/jpeg,image/png,image/webp"
       onChange={(event) => {
-        setReceiptFile(event.target.files?.[0] || null);
+        const file = event.target.files?.[0] || null;
+        setReceiptFile(file);
         setReceiptScan(null);
+        setMessage("");
       }}
     />
 
@@ -190,16 +201,46 @@ const [uploadingReceipt, setUploadingReceipt] = useState(false);
       <div className="scan-results">
         <strong>Receipt scan</strong>
         <p>
-          Subtotal: {rupees(receiptScan.summary?.subtotal ?? 0)}
+          Subtotal estimate: {receiptScan.summary?.subtotal != null ? rupees(receiptScan.summary.subtotal) : "Not detected"}
           {receiptScan.summary?.tax != null &&
             ` · Tax: ${rupees(receiptScan.summary.tax)}`}
-          {receiptScan.summary?.total != null &&
-            ` · Total: ${rupees(receiptScan.summary.total)}`}
+          {` · Total: ${receiptScan.summary?.total != null ? rupees(receiptScan.summary.total) : "Not detected"}`}
         </p>
 
-        {receiptScan.summary?.needsReview && (
-          <small>Please review the scanned figures and item prices.</small>
+        {receiptScan.summary?.printedSubtotal != null &&
+          receiptScan.summary.printedSubtotal !== receiptScan.summary.subtotal && (
+            <small>
+              OCR read the printed subtotal as {rupees(receiptScan.summary.printedSubtotal)}; the estimate above was reconciled from the total.
+            </small>
+          )}
+
+        {receiptScan.summary?.itemsSubtotal != null && (
+          <small>Sum of detected item rows: {rupees(receiptScan.summary.itemsSubtotal)}</small>
         )}
+
+        {receiptScan.items?.length > 0 && (
+          <ul className="scan-item-list">
+            {receiptScan.items.map((line, index) => (
+              <li key={`${line.name}-${index}`}>
+                <span>{line.name} × {line.qty}{line.uncertain ? " · check price" : ""}</span>
+                <strong>{rupees(line.price)}</strong>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {receiptScan.summary?.needsReview && (
+          <div className="scan-review" role="status">
+            <strong>Please check these receipt values</strong>
+            <ul>
+              {receiptScan.summary.reviewReasons?.map((reason, index) => (
+                <li key={index}>{reason}</li>
+              )) || <li>Some scanned values may need correction.</li>}
+            </ul>
+          </div>
+        )}
+
+        {receiptScan.storageWarning && <small>{receiptScan.storageWarning}</small>}
 
         <small>
           Add any packaging or delivery charge separately, then check the

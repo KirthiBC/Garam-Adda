@@ -10,7 +10,7 @@ const Highlights = () => (
 
 export default function Home({ open }) {
   const [mode, setMode] = useState("create");
-  const [form, setForm] = useState({ name: "", vendor: "", minutes: 10 });
+  const [form, setForm] = useState({ name: "", vendor: "", durationSeconds: 60 });
   const [join, setJoin] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -24,10 +24,11 @@ export default function Home({ open }) {
       const res = await fetch("/api/rooms", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, minutes: Number(form.minutes) }),
+        body: JSON.stringify({ ...form, durationSeconds: Number(form.durationSeconds) }),
       });
-      if (!res.ok) throw new Error("Couldn’t create the room. Check that the server is running.");
-      const { roomCode } = await res.json();
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(result.error || "Couldn’t create the room. Check the server terminal.");
+      const { roomCode } = result;
       localStorage.setItem(`host:${roomCode}`, "1");
       open(roomCode);
     } catch (err) {
@@ -43,7 +44,10 @@ export default function Home({ open }) {
     try {
       const res = await fetch(`/api/rooms/${encodeURIComponent(code)}`);
       if (res.ok) open(code);
-      else setError(res.status === 404 ? "No room has that code. Check it and try again." : "Server error. Please try again.");
+      else {
+        const result = await res.json().catch(() => ({}));
+        setError(result.error || (res.status === 404 ? "No room has that code. Check it and try again." : "Server error. Please try again."));
+      }
     } catch {
       setError("Can’t reach the server. Please try again.");
     }
@@ -72,7 +76,13 @@ export default function Home({ open }) {
           <form className="action-form" onSubmit={create}>
             <label>Give your room a name<input required maxLength={40} value={form.name} onChange={update("name")} placeholder="Friday chai gang" /></label>
             <label>Where are you ordering from?<input required maxLength={60} value={form.vendor} onChange={update("vendor")} placeholder="Corner café or food truck" /></label>
-            <label>Keep orders open for<select value={form.minutes} onChange={update("minutes")}>{[2, 5, 10, 15, 30].map((m) => <option key={m} value={m}>{m} minutes</option>)}</select></label>
+            <label>Keep orders open for
+              <select value={form.durationSeconds} onChange={update("durationSeconds")}>
+                {[[10, "10 seconds"], [60, "1 minute"], [180, "3 minutes"], [300, "5 minutes"], [600, "10 minutes"]].map(([seconds, label]) => (
+                  <option key={seconds} value={seconds}>{label}</option>
+                ))}
+              </select>
+            </label>
             <button className="action-button" disabled={busy}>{busy ? "Setting up your room…" : <>Create your room <span aria-hidden="true">↗</span></>}</button>
           </form>
         ) : (
