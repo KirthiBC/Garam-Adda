@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
 
+
 const TAGS = ["Less Sweet", "Extra Thick", "Extra Hot", "Mild", "Medium Spicy", "Extra Spicy", "No Onion"];
 const rupees = (n) => `₹${Number(n).toFixed(2)}`;
 const STEPS = ["Order", "Prices", "Pay"];
@@ -16,6 +17,9 @@ export default function Room({ code, leave }) {
   const [message, setMessage] = useState("");
   const start = useRef(null);
   const host = localStorage.getItem(`host:${code}`) === "1";
+  const [receiptFile, setReceiptFile] = useState(null);
+const [receiptScan, setReceiptScan] = useState(null);
+const [uploadingReceipt, setUploadingReceipt] = useState(false);
 
   useEffect(() => {
     const s = io();
@@ -59,6 +63,57 @@ export default function Room({ code, leave }) {
     e.preventDefault();
     send("settle", { prices, packaging });
   }
+  async function uploadReceipt() {
+  if (!receiptFile) {
+    setMessage("Choose a receipt image first.");
+    return;
+  }
+
+  const formData = new FormData();
+  formData.append("receipt", receiptFile);
+
+  setUploadingReceipt(true);
+  setMessage("");
+
+  try {
+    const response = await fetch(
+      `/api/rooms/${encodeURIComponent(code)}/receipt`,
+      { method: "POST", body: formData }
+    );
+
+    const result = await response.json();
+    if (!response.ok) {
+      throw new Error(result.error || "Receipt scan failed.");
+    }
+
+    setReceiptScan(result);
+
+    // Fill prices for order items whose names match the receipt.
+    const normalize = (text) =>
+      text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+    const matchedPrices = {};
+    for (const line of room.tally) {
+      const match = result.items?.find(
+        (receiptItem) => normalize(receiptItem.name) === normalize(line.name)
+      );
+
+      if (match) {
+        const quantity = Math.max(1, Number(match.qty) || 1);
+        matchedPrices[line.key] = Number((match.price / quantity).toFixed(2));
+      }
+    }
+
+    setPrices((current) => ({ ...current, ...matchedPrices }));
+    setMessage(
+      `${Object.keys(matchedPrices).length} matching item price(s) filled. Review them before splitting.`
+    );
+  } catch (error) {
+    setMessage(error.message || "Couldn’t upload the receipt.");
+  } finally {
+    setUploadingReceipt(false);
+  }
+}
 
   async function share() {
     try {
@@ -107,6 +162,53 @@ export default function Room({ code, leave }) {
       {step < 2 && (
         <form className="card" onSubmit={settle}>
           <h2>{step ? "Orders are closed" : "The group order"}</h2>
+          {step === 1 && host && (
+  <section className="receipt-upload">
+    <div>
+      <strong>Scan a receipt</strong>
+      <p>Upload a JPG, PNG, or WEBP image, up to 5 MB.</p>
+    </div>
+
+    <input
+      type="file"
+      accept="image/jpeg,image/png,image/webp"
+      onChange={(event) => {
+        setReceiptFile(event.target.files?.[0] || null);
+        setReceiptScan(null);
+      }}
+    />
+
+    <button
+      type="button"
+      disabled={!receiptFile || uploadingReceipt}
+      onClick={uploadReceipt}
+    >
+      {uploadingReceipt ? "Scanning receipt…" : "Upload and scan"}
+    </button>
+
+    {receiptScan && (
+      <div className="scan-results">
+        <strong>Receipt scan</strong>
+        <p>
+          Subtotal: {rupees(receiptScan.summary?.subtotal ?? 0)}
+          {receiptScan.summary?.tax != null &&
+            ` · Tax: ${rupees(receiptScan.summary.tax)}`}
+          {receiptScan.summary?.total != null &&
+            ` · Total: ${rupees(receiptScan.summary.total)}`}
+        </p>
+
+        {receiptScan.summary?.needsReview && (
+          <small>Please review the scanned figures and item prices.</small>
+        )}
+
+        <small>
+          Add any packaging or delivery charge separately, then check the
+          filled prices before splitting the bill.
+        </small>
+      </div>
+    )}
+  </section>
+)}
           {!room.tally.length && <p>No items yet.</p>}
           {room.tally.map((l) => (
             <div className="line" key={l.key}>
