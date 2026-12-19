@@ -13,10 +13,6 @@ function extractNumbers(text) {
 }
 
 export async function uploadAndScanReceipt({ roomCode, file }) {
-  if (!bucket) {
-    throw new Error("RECEIPT_BUCKET is not configured");
-  }
-
   const ext =
     file.mimetype === "image/png"
       ? "png"
@@ -25,12 +21,20 @@ export async function uploadAndScanReceipt({ roomCode, file }) {
         : "jpg";
   const key = `receipts/${roomCode}/${Date.now()}.${ext}`;
 
-  await s3.send(new PutObjectCommand({
-    Bucket: bucket,
-    Key: key,
-    Body: file.buffer,
-    ContentType: file.mimetype,
-  }));
+  if (bucket) {
+    try {
+      await s3.send(
+        new PutObjectCommand({
+          Bucket: bucket,
+          Key: key,
+          Body: file.buffer,
+          ContentType: file.mimetype,
+        })
+      );
+    } catch (e) {
+      console.warn("S3 upload skipped:", e.message);
+    }
+  }
 
   let rawText = "";
   const worker = await createWorker("eng");
@@ -41,7 +45,9 @@ export async function uploadAndScanReceipt({ roomCode, file }) {
     await worker.terminate();
   }
 
-  const lines = rawText
+  const cleaned = rawText.replace(/[₹]/g, " ");
+
+  const lines = cleaned
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
@@ -61,7 +67,7 @@ export async function uploadAndScanReceipt({ roomCode, file }) {
     const nextLine = lines[i + 1] || "";
 
     if (/\b(sub[\s-]?total)\b/i.test(line)) {
-      const nums = extractNumbers(`${line} ${nextLine}`).filter((n)=>n>=50);
+      const nums = extractNumbers(`${line} ${nextLine}`).filter((n) => n >= 50);
       const val = nums.at(-1);
       if (Number.isFinite(val)) subtotal = val;
       continue;
@@ -113,19 +119,25 @@ export async function uploadAndScanReceipt({ roomCode, file }) {
   }
 
   const itemsSum = Number(items.reduce((sum, item) => sum + item.price, 0).toFixed(2));
-  if (subtotal === null || (itemsSum >0 &&  subtotal<itemsSum * 0.5)) {
-    subtotal=itemsSum;
+
+  if (
+    subtotal === null ||
+    (itemsSum > 0 && subtotal < itemsSum * 0.5) ||
+    (itemsSum > 0 && subtotal > itemsSum * 2)
+  ) {
+    if (subtotal !== null && subtotal > itemsSum * 2) needsReview = true;
+    subtotal = itemsSum;
   }
-  if (total === null || total<subtotal) {
-    total = Number((subtotal+(tax??0)).toFixed(2));
+
+  if (total === null || total < subtotal) {
+    total = Number((subtotal + (tax ?? 0)).toFixed(2));
+  } else if (itemsSum > 0 && total > itemsSum * 2 + (tax ?? 0)) {
+    total = Number((itemsSum + (tax ?? 0)).toFixed(2));
+    needsReview = true;
   }
-  // if (subtotal !== null && total !== null) {
-  //   const expected = Number((subtotal + (tax ?? 0)).toFixed(2));
-  //   if (Math.abs(expected - total) > 0.5) needsReview = true;
-  // }
 
   return {
-    s3Key: key,
+    s3Key: bucket ? key : null,
     ocrProvider: "tesseract",
     items,
     summary: { subtotal, tax, total, needsReview },
