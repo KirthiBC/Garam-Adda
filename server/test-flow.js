@@ -20,13 +20,6 @@ console.log(await call("addItem", { item: { person: "Priya", name: "Masala Puri"
 await new Promise((r) => setTimeout(r, 7000)); // wait for the lock
 
 console.log(await call("addItem", { item: { person: "Late", name: "Chai", qty: 1, tags: [] } })); // must fail
-// console.log(await call("settle", {
-//   prices: { "dark hot chocolate|extra thick|less sweet": 100, "masala puri|medium spicy": 60 },
-//   packaging: 40,
-// }));
-// console.log(await call("markPaid", { person: "Priya" }));
-// console.log(await call("confirmPaid", { person: "Priya" }));
-// setTimeout(() => process.exit(), 1500);
 
 console.log("SETTLE:", await call("settle", {
   prices: {

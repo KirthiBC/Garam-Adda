@@ -64,34 +64,6 @@ export async function settleRoom(roomCode, prices, packaging) {
   }));
 }
 
-// export async function setPayment(roomCode, person, value) {
-//   await db.send(new UpdateCommand({
-//     TableName, Key: { roomCode },
-//     UpdateExpression: "SET #pay.#p = :v",
-//     ConditionExpression: "#s = :settle",
-//     ExpressionAttributeNames: { "#pay": "payments", "#p": person, "#s": "status" },
-//     ExpressionAttributeValues: { ":v": value, ":settle": "settle" },
-//   }));
-// }
-
-// export async function setPayment(roomCode, person, value) {
-//   await db.send(new UpdateCommand({
-//     TableName,
-//     Key: { roomCode },
-//     UpdateExpression: "SET #pay = if_not_exists(#pay, :empty), #pay.#p = :v",
-//     ConditionExpression: "#s = :settle",
-//     ExpressionAttributeNames: {
-//       "#pay": "payments",
-//       "#p": person,
-//       "#s": "status",
-//     },
-//     ExpressionAttributeValues: {
-//       ":empty": {},
-//       ":v": value,
-//       ":settle": "settle",
-//     },
-//   }));
-// }
 
 export async function setPayment(roomCode, person, value) {
   await db.send(new UpdateCommand({

@@ -3,3 +3,4 @@
 **/.env.*
 !**/.env.example
 **/dist/
+client/garam-adda-dist/
