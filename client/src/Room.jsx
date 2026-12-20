@@ -185,8 +185,13 @@ export default function Room({ code, leave }) {
 
       {step === 0 && (
         <>
-          <div className="ring" style={{ "--p": `${Math.min(100, (left / start.current) * 100)}%` }}>
-            <div><strong>{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</strong><span>left to order</span></div>
+          <div className="timer-row">
+            <div className="ring" style={{ "--p": `${Math.min(100, (left / start.current) * 100)}%` }}>
+              <div><strong>{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</strong><span>left to order</span></div>
+            </div>
+            {host && <button type="button" className="end-timer-button" onClick={() => send("endTimer", {}, () => setMessage("Orders are closed."))}>
+              End timer
+            </button>}
           </div>
           <section className="food-menu" aria-labelledby="food-menu-title">
             <div className="food-menu-heading">

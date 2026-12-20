@@ -216,6 +216,23 @@ io.on("connection", (socket) => {
     }
   });
 
+  socket.on("endTimer", async ({ roomCode }, ack) => {
+    const code = normalizeRoomCode(roomCode);
+    if (!code) return ack?.({ ok: false, error: "Invalid room code." });
+    try {
+      const current = await getRoom(code);
+      if (!current || current.status !== "open") {
+        return ack?.({ ok: false, error: "This order is already closed." });
+      }
+      await lockIfOpen(code);
+      await broadcast(code);
+      ack?.({ ok: true });
+    } catch (err) {
+      console.error("END TIMER ERROR:", err);
+      ack?.({ ok: false, error: "Could not end the timer." });
+    }
+  });
+
   // Host enters prices (keyed by tally line key) + packaging, room moves to "settle"
   // socket.on("settle", async ({ roomCode, prices, packaging }, ack) => {
   //   try {
