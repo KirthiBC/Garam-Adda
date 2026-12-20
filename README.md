@@ -7,7 +7,7 @@ Friends join a shared room with a short room code, add items from their own phon
 ---
 
 ## Demo Video
-- **Link:** https://youtu.be/ABl7L_CgCEw
+- **Link:** https://youtu.be/L8o7-1zV6SQ
 
 ---
 
